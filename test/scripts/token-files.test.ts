@@ -1,9 +1,9 @@
-import { spawnSync } from 'node:child_process';
+import { execFileSync } from 'node:child_process';
 import { mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { storeTokensCommand, writeTokenFiles } from '../../scripts/token-files';
+import { storeTokensCommands, writeTokenFiles } from '../../scripts/token-files';
 
 const tokens = { refresh_token: 'dummy-refresh', access_token: 'dummy-access', expires_at: '123' };
 let parent: string;
@@ -27,28 +27,30 @@ describe('writeTokenFiles', () => {
   });
 });
 
-describe('storeTokensCommand', () => {
-  // Runs the command in a shell where `pnpm` prints its arguments and then exits with `status`.
-  const run = (command: string, status: number) =>
-    spawnSync('sh', ['-c', `pnpm() { printf '%s|' "$@"; echo; return ${status}; }\n${command}`], {
-      encoding: 'utf8',
-    }).stdout;
+describe('writeTokenFiles failing halfway', () => {
+  it('leaves nothing behind', () => {
+    const broken = { ...tokens, expires_at: undefined as unknown as string };
+    expect(() => writeTokenFiles(broken, parent)).toThrow();
+    expect(readdirSync(parent)).toEqual([]);
+  });
+});
 
+describe('storeTokensCommands', () => {
   it('passes files instead of values, then deletes them', () => {
     const dir = writeTokenFiles(tokens, parent);
-    const command = storeTokensCommand(dir);
-    expect(command).not.toContain('dummy-');
-    expect(run(command, 0).trim().split('\n')).toEqual(
+    const commands = storeTokensCommands(dir);
+    expect(commands.join('\n')).not.toContain('dummy-');
+
+    // Run them in a shell where `pnpm` prints its arguments.
+    const fakePnpm = 'pnpm() { printf "%s|" "$@"; echo; }';
+    const out = execFileSync('sh', ['-c', [fakePnpm, ...commands].join('\n')], {
+      encoding: 'utf8',
+    });
+    expect(out.trim().split('\n')).toEqual(
       ['refresh_token', 'access_token', 'expires_at'].map(
         (key) => `wrangler|kv|key|put|--remote|--binding=TOKENS|${key}|--path|${join(dir, key)}|`,
       ),
     );
     expect(readdirSync(parent)).toEqual([]);
-  });
-
-  it('keeps the files when storing fails, so that it can be run again', () => {
-    const dir = writeTokenFiles(tokens, parent);
-    run(storeTokensCommand(dir), 1);
-    expect(readdirSync(dir)).toHaveLength(3);
   });
 });

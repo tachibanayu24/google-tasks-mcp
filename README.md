@@ -100,7 +100,7 @@ export GOOGLE_CLIENT_SECRET="<client secret>"
 pnpm run setup:google-tasks
 ```
 
-Your browser opens Google's consent page. After you approve, the script writes the tokens to temporary files that only you can read, and prints a command. Run it: it stores the tokens in your KV namespace, then deletes the files.
+Your browser opens Google's consent page. After you approve, the script writes the tokens to temporary files that only you can read, and prints four commands. The first three store the tokens in your KV namespace. Once they have succeeded, run the last one to delete the files.
 
 ### 5. Deploy and connect Claude
 

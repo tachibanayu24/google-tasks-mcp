@@ -9,7 +9,7 @@
  * Starts a tiny localhost callback server, walks the user through the
  * Authorization Code + PKCE flow in their system browser, exchanges the
  * code for tokens, writes them to temporary files only you can read, and
- * prints the `wrangler` command needed to move them into Workers KV.
+ * prints the commands needed to move them into Workers KV.
  *
  * The MCP Worker itself never runs this code path — Claude mobile /
  * claude.ai never sees the Google OAuth screen. This avoids Google's
@@ -22,7 +22,7 @@ import { createHash, randomBytes } from 'node:crypto';
 import http from 'node:http';
 import { z } from 'zod';
 import { oauthErrorCode, parseBody } from '../src/lib/external-response';
-import { storeTokensCommand, writeTokenFiles } from './token-files';
+import { storeTokensCommands, writeTokenFiles } from './token-files';
 
 const GOOGLE_AUTHORIZE_URL = 'https://accounts.google.com/o/oauth2/v2/auth';
 const GOOGLE_TOKEN_URL = 'https://oauth2.googleapis.com/token';
@@ -260,13 +260,11 @@ async function main(): Promise<void> {
   console.log('');
   console.log('3) Google Tasks tokens into the TOKENS KV namespace (--remote is mandatory');
   console.log('   on wrangler v4 — the default is --local, a local simulator):');
-  console.log('');
-  console.log(storeTokensCommand(tokenDir));
-  console.log('');
+  for (const command of storeTokensCommands(tokenDir)) console.log(`   ${command}`);
   console.log(
-    '   The temporary files hold the tokens. They are deleted once all three are stored;',
+    '   The last command deletes the temporary files that hold the tokens. Run it once the',
   );
-  console.log('   if you do not run the command, delete them yourself.');
+  console.log('   others have succeeded, or if you decide not to store the tokens.');
   console.log('');
   console.log('4) Deploy: pnpm run deploy');
   console.log('');
