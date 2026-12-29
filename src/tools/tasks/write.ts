@@ -6,6 +6,9 @@ import type { GoogleTasksProvider } from '../../providers/google-tasks';
 import { TaskSchema } from '../../providers/google-tasks/types';
 import { resolveTaskListId } from '../common';
 
+const DUE_DESCRIPTION =
+  "Prefer YYYY-MM-DD. For an RFC3339 timestamp, the date as written is used (2026-05-01T08:00:00+09:00 is 2026-05-01), so write it in the user's time zone.";
+
 export function registerTaskWriteTools(server: McpServer, provider: GoogleTasksProvider): void {
   // ---- create_task ----
   server.registerTool(
@@ -13,8 +16,8 @@ export function registerTaskWriteTools(server: McpServer, provider: GoogleTasksP
     {
       title: 'Create a task',
       description: [
-        'Create a new task. `due` accepts YYYY-MM-DD or RFC3339; Google stores date-only',
-        '(the time component is silently dropped — sending an RFC3339 only yields the date).',
+        'Create a new task. `due` accepts YYYY-MM-DD or RFC3339; Google stores date-only,',
+        'so the date is kept as written and the time and offset are dropped.',
         '',
         'Pass `parent` for a subtask (max 1 level — Google rejects sub-sub-tasks).',
         'Pass `previous` to place immediately after a specific sibling task.',
@@ -26,10 +29,7 @@ export function registerTaskWriteTools(server: McpServer, provider: GoogleTasksP
         taskListId: z.string().optional(),
         title: z.string().min(1),
         notes: z.string().optional(),
-        due: z
-          .string()
-          .describe('YYYY-MM-DD or RFC3339. Time of day is dropped by Google.')
-          .optional(),
+        due: z.string().describe(DUE_DESCRIPTION).optional(),
         parent: z.string().describe('Parent task id for a subtask (1 level max).').optional(),
         previous: z
           .string()
@@ -73,21 +73,27 @@ export function registerTaskWriteTools(server: McpServer, provider: GoogleTasksP
         'instead. Those handle the `completed` timestamp correctly and are clearer to the model.',
         '`status` is intentionally not exposed here.',
         '',
-        '`due` accepts YYYY-MM-DD or RFC3339 (time-of-day is dropped by Google).',
+        '`due` accepts YYYY-MM-DD or RFC3339; the date is kept as written and the time and',
+        'offset are dropped. Pass `due: null` to remove the due date.',
       ].join('\n'),
       inputSchema: {
         taskListId: z.string().optional(),
         taskId: z.string(),
         title: z.string().optional(),
         notes: z.string().optional(),
-        due: z.string().optional(),
+        due: z
+          .string()
+          .nullable()
+          .describe(`${DUE_DESCRIPTION} null removes the due date.`)
+          .optional(),
       },
       outputSchema: TaskSchema.shape,
     },
     async (input) => {
       try {
         const taskListId = resolveTaskListId(input.taskListId);
-        const due = input.due ? normalizeDue(input.due) : undefined;
+        // null must reach Google as is: it removes the due date.
+        const due = typeof input.due === 'string' ? normalizeDue(input.due) : input.due;
         const data = await provider.patchTask({
           taskListId,
           taskId: input.taskId,

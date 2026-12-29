@@ -17,29 +17,29 @@ export function assertRfc3339(value: string, field = 'timestamp'): asserts value
 /**
  * Normalize a user-supplied `due` value for Google Tasks.
  *
- * Google Tasks stores `due` with only the date component (time is silently
- * dropped). To get consistent behavior we always send midnight UTC in RFC3339.
+ * Google Tasks records only the date of `due` and discards the time, so we send
+ * midnight UTC of the calendar date as written. A timestamp keeps its own local
+ * date: converting it to UTC first could move it to the day before or after.
  *
  * - `YYYY-MM-DD`         → `YYYY-MM-DDT00:00:00.000Z`
- * - full RFC3339         → coerced to midnight UTC on the same calendar date
+ * - full RFC3339         → same, using the date part and ignoring time and offset
  * - anything else        → RangeError
  */
 export function normalizeDue(input: string, field = 'due'): string {
-  if (ISO_DATE_RE.test(input)) {
-    return `${input}T00:00:00.000Z`;
+  if (!ISO_DATE_RE.test(input) && !RFC3339_RE.test(input)) {
+    throw new RangeError(`${field} must be YYYY-MM-DD or RFC3339 (got: ${input})`);
   }
-  if (RFC3339_RE.test(input)) {
-    // Parse, extract Y-M-D in UTC, rebuild as midnight UTC.
-    const d = new Date(input);
-    if (Number.isNaN(d.getTime())) {
-      throw new RangeError(`${field} is not a valid RFC3339 timestamp: ${input}`);
-    }
-    const y = d.getUTCFullYear();
-    const m = String(d.getUTCMonth() + 1).padStart(2, '0');
-    const day = String(d.getUTCDate()).padStart(2, '0');
-    return `${y}-${m}-${day}T00:00:00.000Z`;
+  const midnight = `${input.slice(0, 10)}T00:00:00.000Z`;
+  const date = new Date(midnight);
+  // `Date` rolls days like Feb 30 over to the next month, so compare the result.
+  if (
+    Number.isNaN(new Date(input).getTime()) ||
+    Number.isNaN(date.getTime()) ||
+    date.toISOString() !== midnight
+  ) {
+    throw new RangeError(`${field} is not a valid date: ${input}`);
   }
-  throw new RangeError(`${field} must be YYYY-MM-DD or RFC3339 (got: ${input})`);
+  return midnight;
 }
 
 /**

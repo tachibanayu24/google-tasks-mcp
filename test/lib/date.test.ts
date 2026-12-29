@@ -43,11 +43,20 @@ describe('normalizeDue', () => {
     expect(normalizeDue('2026-04-22')).toBe('2026-04-22T00:00:00.000Z');
   });
 
-  it('coerces RFC3339 to midnight UTC on the same UTC calendar date', () => {
+  it('keeps the date written in an RFC3339 timestamp, whatever its offset', () => {
     expect(normalizeDue('2026-04-22T13:45:00Z')).toBe('2026-04-22T00:00:00.000Z');
     expect(normalizeDue('2026-04-22T23:59:59.999Z')).toBe('2026-04-22T00:00:00.000Z');
-    // +09:00 at 08:00 local is 2026-04-21T23:00:00Z → 2026-04-21 UTC.
-    expect(normalizeDue('2026-04-22T08:00:00+09:00')).toBe('2026-04-21T00:00:00.000Z');
+    // The UTC date is the day before.
+    expect(normalizeDue('2026-05-01T08:00:00+09:00')).toBe('2026-05-01T00:00:00.000Z');
+    // The UTC date is the day after.
+    expect(normalizeDue('2026-04-30T20:00:00-05:00')).toBe('2026-04-30T00:00:00.000Z');
+  });
+
+  it('throws on dates and times that do not exist', () => {
+    expect(() => normalizeDue('2026-02-30')).toThrow(RangeError);
+    expect(() => normalizeDue('2026-02-30T08:00:00+09:00')).toThrow(RangeError);
+    expect(() => normalizeDue('2026-05-01T25:00:00Z')).toThrow(RangeError);
+    expect(normalizeDue('2028-02-29')).toBe('2028-02-29T00:00:00.000Z');
   });
 
   it('throws on invalid input', () => {

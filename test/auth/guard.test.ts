@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import {
   ipv4ToInt,
@@ -162,6 +163,19 @@ describe('verifyAccess', () => {
         allowedCidrs: anthropicCidr,
       }),
     ).toEqual({ ok: false, status: 403, reason: 'ip_not_allowed' });
+  });
+
+  it('accepts both connector ranges with the ALLOWED_CIDRS of wrangler.toml.example', () => {
+    const template = readFileSync(new URL('../../wrangler.toml.example', import.meta.url), 'utf8');
+    const allowedCidrs = template.match(/^ALLOWED_CIDRS = "(.*)"$/m)?.[1];
+    const verify = (clientIp: string) =>
+      verifyAccess({ secretFromPath: 's', expectedSecret: 's', clientIp, allowedCidrs }).ok;
+    // Connectors: 160.79.104.0/21 and 153.61.216.0/21
+    for (const ip of ['160.79.104.0', '160.79.111.255', '153.61.216.0', '153.61.223.255']) {
+      expect(verify(ip)).toBe(true);
+    }
+    expect(verify('153.61.207.255')).toBe(false);
+    expect(verify('153.61.224.0')).toBe(false);
   });
 
   it('accepts IP matching any of the configured CIDRs', () => {

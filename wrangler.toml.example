@@ -4,11 +4,12 @@ compatibility_date = "2025-11-01"
 compatibility_flags = ["nodejs_compat"]
 
 [vars]
-# Anthropic's published outbound CIDR for Claude → MCP server connections.
-ALLOWED_CIDRS = "160.79.104.0/21"
+# Anthropic's published outbound CIDRs for Claude → MCP server connections, comma-separated.
+# https://platform.claude.com/docs/en/api/ip-addresses
+ALLOWED_CIDRS = "160.79.104.0/21,153.61.208.0/20"
 
 # Create the KV namespace before `wrangler deploy`:
-#   wrangler kv:namespace create TOKENS
+#   wrangler kv namespace create TOKENS
 # Then paste the returned id below.
 
 [[kv_namespaces]]
@@ -18,4 +19,4 @@ id = "<your-tokens-namespace-id>"
 # Set the following secrets:
 #   wrangler secret put GOOGLE_CLIENT_ID
 #   wrangler secret put GOOGLE_CLIENT_SECRET
-#   wrangler secret put MCP_SHARED_SECRET   # `openssl rand -base64 32`
+#   wrangler secret put MCP_SHARED_SECRET   # `openssl rand -hex 32`

@@ -245,7 +245,7 @@ async function main(): Promise<void> {
   console.log('   pnpm wrangler secret put GOOGLE_CLIENT_SECRET');
   console.log('     ↳ value: <your Google OAuth client secret>');
   console.log('   pnpm wrangler secret put MCP_SHARED_SECRET');
-  console.log('     ↳ value: $(openssl rand -base64 32)');
+  console.log('     ↳ value: $(openssl rand -hex 32)');
   console.log('');
   console.log('3) Google Tasks tokens into the TOKENS KV namespace (--remote is mandatory');
   console.log('   on wrangler v4 — the default is --local, a local simulator):');

@@ -27,6 +27,40 @@ export function listTasks(
   });
 }
 
+const MAX_COMPLETED_PAGES = 10;
+
+export type ListCompletedTasksParams = Pick<
+  ListTasksParams,
+  'taskListId' | 'completedMin' | 'completedMax' | 'maxResults' | 'pageToken'
+>;
+
+/**
+ * List completed tasks, including hidden ones.
+ *
+ * The API can't exclude open tasks, so they are filtered out here. Pages left
+ * empty by the filter are skipped, up to a cap that bounds the Worker's subrequests.
+ */
+export async function listCompletedTasks(
+  client: GoogleTasksClient,
+  params: ListCompletedTasksParams,
+): Promise<TasksListResponse> {
+  let pageToken = params.pageToken;
+  for (let page = 1; ; page++) {
+    const data = await listTasks(client, {
+      ...params,
+      pageToken,
+      showCompleted: true,
+      showHidden: true,
+      showDeleted: false,
+    });
+    const items = data.items.filter((task) => task.status === 'completed');
+    if (items.length > 0 || !data.nextPageToken || page >= MAX_COMPLETED_PAGES) {
+      return { ...data, items };
+    }
+    pageToken = data.nextPageToken;
+  }
+}
+
 export function getTask(
   client: GoogleTasksClient,
   taskListId: string,
@@ -62,7 +96,8 @@ export type PatchTaskParams = {
   taskId: string;
   title?: string;
   notes?: string;
-  due?: string;
+  /** `null` removes the due date: under PATCH semantics, null deletes a field. */
+  due?: string | null;
   status?: 'needsAction' | 'completed';
   /**
    * Must be set to null explicitly when unsetting `completed` so that
