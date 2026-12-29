@@ -8,44 +8,69 @@ export type GuardInput = {
   allowedCidrs: string | undefined;
 };
 
-export type GuardResult = { ok: true } | { ok: false; status: 401 | 403; reason: GuardDenyReason };
+export type GuardResult = { ok: true } | { ok: false; reason: GuardDenyReason };
 
 export type GuardDenyReason =
   | 'missing_secret'
   | 'secret_mismatch'
   | 'missing_client_ip'
   | 'no_cidr_configured'
+  | 'invalid_cidr_config'
   | 'ip_not_allowed';
 
+/** The address comes first, so that nothing about the secret depends on who is asking. */
 export function verifyAccess(input: GuardInput): GuardResult {
+  if (!input.clientIp) {
+    return { ok: false, reason: 'missing_client_ip' };
+  }
+  const { clientIp } = input;
+  const cidrs = parseCidrList(input.allowedCidrs);
+  if (!cidrs) {
+    return { ok: false, reason: 'invalid_cidr_config' };
+  }
+  if (cidrs.length === 0) {
+    return { ok: false, reason: 'no_cidr_configured' };
+  }
+  if (!cidrs.some((cidr) => isIpv4InCidr(clientIp, cidr))) {
+    return { ok: false, reason: 'ip_not_allowed' };
+  }
+
   if (!input.expectedSecret || !input.secretFromPath) {
-    return { ok: false, status: 401, reason: 'missing_secret' };
+    return { ok: false, reason: 'missing_secret' };
   }
   if (!timingSafeEqual(input.secretFromPath, input.expectedSecret)) {
-    return { ok: false, status: 401, reason: 'secret_mismatch' };
-  }
-
-  if (!input.clientIp) {
-    return { ok: false, status: 403, reason: 'missing_client_ip' };
-  }
-
-  const cidrs = parseCidrList(input.allowedCidrs);
-  if (cidrs.length === 0) {
-    return { ok: false, status: 403, reason: 'no_cidr_configured' };
-  }
-  if (!cidrs.some((cidr) => isIpv4InCidr(input.clientIp ?? '', cidr))) {
-    return { ok: false, status: 403, reason: 'ip_not_allowed' };
+    return { ok: false, reason: 'secret_mismatch' };
   }
 
   return { ok: true };
 }
 
-export function parseCidrList(raw: string | undefined): string[] {
-  if (!raw) return [];
-  return raw
-    .split(',')
-    .map((s) => s.trim())
-    .filter(Boolean);
+export type Cidr = { range: number; bits: number };
+
+/**
+ * Parses a comma-separated list. Empty entries are ignored, since they can't widen
+ * access. Any malformed entry makes the whole list null, so that a typo denies
+ * everyone instead of being guessed at.
+ */
+export function parseCidrList(raw: string | undefined): Cidr[] | null {
+  const cidrs: Cidr[] = [];
+  for (const entry of (raw ?? '').split(',')) {
+    const trimmed = entry.trim();
+    if (!trimmed) continue;
+    const cidr = parseCidr(trimmed);
+    if (!cidr) return null;
+    cidrs.push(cidr);
+  }
+  return cidrs;
+}
+
+export function parseCidr(cidr: string): Cidr | null {
+  const [address = '', prefix = '', ...rest] = cidr.split('/');
+  if (rest.length > 0 || !/^\d{1,2}$/.test(prefix)) return null;
+  const range = ipv4ToInt(address);
+  const bits = Number(prefix);
+  if (range === null || bits > 32) return null;
+  return { range, bits };
 }
 
 export function timingSafeEqual(a: string, b: string): boolean {
@@ -71,20 +96,11 @@ export function ipv4ToInt(ip: string): number | null {
   return result >>> 0;
 }
 
-export function isIpv4InCidr(ip: string, cidr: string): boolean {
-  const slashIdx = cidr.indexOf('/');
-  if (slashIdx < 0) return false;
-  const range = cidr.slice(0, slashIdx);
-  const bitsStr = cidr.slice(slashIdx + 1);
-  const bits = Number(bitsStr);
-  if (!Number.isInteger(bits) || bits < 0 || bits > 32) return false;
-
+export function isIpv4InCidr(ip: string, { range, bits }: Cidr): boolean {
   const ipInt = ipv4ToInt(ip);
-  const rangeInt = ipv4ToInt(range);
-  if (ipInt === null || rangeInt === null) return false;
-
+  if (ipInt === null) return false;
   const mask = bits === 0 ? 0 : (0xffffffff << (32 - bits)) >>> 0;
-  return (ipInt & mask) === (rangeInt & mask);
+  return (ipInt & mask) === (range & mask);
 }
 
 export const guardMiddleware = (): MiddlewareHandler<{ Bindings: Env }> => {
@@ -96,7 +112,9 @@ export const guardMiddleware = (): MiddlewareHandler<{ Bindings: Env }> => {
       allowedCidrs: c.env.ALLOWED_CIDRS,
     });
     if (!result.ok) {
-      return c.text(result.reason, result.status);
+      // The caller gets the same answer whatever the reason.
+      console.log(`[guard] denied: ${result.reason}`);
+      return c.text('Forbidden', 403);
     }
     await next();
   };

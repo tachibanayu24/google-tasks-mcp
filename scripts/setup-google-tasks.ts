@@ -8,8 +8,8 @@
  *
  * Starts a tiny localhost callback server, walks the user through the
  * Authorization Code + PKCE flow in their system browser, exchanges the
- * code for tokens, and prints the exact `wrangler` commands needed to move
- * those tokens into Workers KV / Secrets.
+ * code for tokens, writes them to temporary files only you can read, and
+ * prints the `wrangler` command needed to move them into Workers KV.
  *
  * The MCP Worker itself never runs this code path — Claude mobile /
  * claude.ai never sees the Google OAuth screen. This avoids Google's
@@ -21,6 +21,8 @@ import { exec } from 'node:child_process';
 import { createHash, randomBytes } from 'node:crypto';
 import http from 'node:http';
 import { z } from 'zod';
+import { oauthErrorCode, parseBody } from '../src/lib/external-response';
+import { storeTokensCommand, writeTokenFiles } from './token-files';
 
 const GOOGLE_AUTHORIZE_URL = 'https://accounts.google.com/o/oauth2/v2/auth';
 const GOOGLE_TOKEN_URL = 'https://oauth2.googleapis.com/token';
@@ -149,10 +151,13 @@ async function exchangeCode(opts: {
 
   const text = await res.text();
   if (!res.ok) {
-    throw new Error(`Token exchange failed: ${res.status} ${res.statusText}\n${text}`);
+    throw new Error(`Token exchange failed: HTTP ${res.status} (${oauthErrorCode(text)})`);
   }
-  const json = JSON.parse(text);
-  return TokenResponse.parse(json);
+  const parsed = parseBody(TokenResponse, text);
+  if (!parsed.ok) {
+    throw new Error(`Token exchange returned an unexpected payload (${parsed.reason})`);
+  }
+  return parsed.data;
 }
 
 async function main(): Promise<void> {
@@ -224,6 +229,12 @@ async function main(): Promise<void> {
 
   const expiresAt = Math.floor(Date.now() / 1000) + tokens.expires_in;
 
+  const tokenDir = writeTokenFiles({
+    refresh_token: tokens.refresh_token,
+    access_token: tokens.access_token,
+    expires_at: String(expiresAt),
+  });
+
   console.log('✓ Got tokens');
   console.log('');
   console.log(`  scope:         ${tokens.scope ?? '(not returned)'}`);
@@ -249,13 +260,13 @@ async function main(): Promise<void> {
   console.log('');
   console.log('3) Google Tasks tokens into the TOKENS KV namespace (--remote is mandatory');
   console.log('   on wrangler v4 — the default is --local, a local simulator):');
+  console.log('');
+  console.log(storeTokensCommand(tokenDir));
+  console.log('');
   console.log(
-    `   pnpm wrangler kv key put --remote --binding=TOKENS refresh_token '${tokens.refresh_token}'`,
+    '   The temporary files hold the tokens. They are deleted once all three are stored;',
   );
-  console.log(
-    `   pnpm wrangler kv key put --remote --binding=TOKENS access_token  '${tokens.access_token}'`,
-  );
-  console.log(`   pnpm wrangler kv key put --remote --binding=TOKENS expires_at    '${expiresAt}'`);
+  console.log('   if you do not run the command, delete them yourself.');
   console.log('');
   console.log('4) Deploy: pnpm run deploy');
   console.log('');
