@@ -25,10 +25,10 @@ The server registers 15 tools. Wherever `taskListId` is optional, leaving it out
 | Tool | What it does | Arguments (**required**) |
 |---|---|---|
 | `list_tasks` | Lists tasks, optionally filtered by due date or last update | `taskListId`, `dueMin`, `dueMax`, `updatedMin`, `showCompleted`, `showHidden`, `showDeleted`, `maxResults`, `pageToken` |
-| `list_completed` | Lists tasks with completed and hidden ones included, optionally within a completion period | `taskListId`, `completedMin`, `completedMax`, `maxResults`, `pageToken` |
+| `list_completed` | Lists completed tasks only, hidden ones included, optionally within a completion period | `taskListId`, `completedMin`, `completedMax`, `maxResults`, `pageToken` |
 | `get_task` | Gets one task | **`taskId`**, `taskListId` |
 | `create_task` | Creates a task, or a subtask when `parent` is given | **`title`**, `taskListId`, `notes`, `due`, `parent`, `previous` |
-| `update_task` | Changes the title, notes or due date, and leaves other fields as they are | **`taskId`**, `taskListId`, `title`, `notes`, `due` |
+| `update_task` | Changes the title, notes or due date (`due: null` removes it), and leaves other fields as they are | **`taskId`**, `taskListId`, `title`, `notes`, `due` |
 | `complete_task` | Marks a task completed | **`taskId`**, `taskListId` |
 | `uncomplete_task` | Reopens a completed task | **`taskId`**, `taskListId` |
 | `move_task` | Reorders a task, nests it under another, or moves it to another list | **`taskId`**, `taskListId`, `parent`, `previous`, `destinationTasklist` |
@@ -78,11 +78,7 @@ pnpm wrangler kv namespace create google-tasks-mcp-TOKENS
 Edit `wrangler.toml` (it is ignored by Git):
 
 - Replace `<your-tokens-namespace-id>` with the ID the last command printed. If Wrangler offers to add the namespace to the file for you, decline, since the template already has the entry.
-- Set `ALLOWED_CIDRS` to the addresses Claude's connectors use. Anthropic [currently lists two ranges](https://platform.claude.com/docs/en/api/ip-addresses), and the template has only the first:
-
-  ```toml
-  ALLOWED_CIDRS = "160.79.104.0/21,153.61.216.0/21"
-  ```
+- Check that `ALLOWED_CIDRS` still matches the outbound ranges [Anthropic publishes](https://platform.claude.com/docs/en/api/ip-addresses). Separate ranges with commas.
 
 Generate a secret for the server's URL and note it down, then store all three secrets. Each `secret put` asks for its value, and the first one offers to create the Worker: accept.
 
@@ -93,7 +89,7 @@ pnpm wrangler secret put GOOGLE_CLIENT_SECRET
 pnpm wrangler secret put MCP_SHARED_SECRET
 ```
 
-Use the hex form even though the setup script and `wrangler.toml.example` suggest `-base64`: a base64 value can contain `/`, which breaks the URL.
+Avoid a base64 secret: it can contain `/`, which breaks the URL.
 
 ### 4. Sign in to Google
 
@@ -146,9 +142,8 @@ flowchart LR
 
 - **One Google account per deployment.** Everyone who has the URL works with the same tasks.
 - **Claude's servers only, by default.** A client that connects from your own machine is refused unless you add its IPv4 address to `ALLOWED_CIDRS`. IPv6 addresses are not supported.
-- **Due dates have no time.** Google Tasks keeps only the date. Prefer `YYYY-MM-DD`: a timestamp is converted to its UTC date, which can be the day before or after yours.
-- **A due date can't be removed.** `update_task` can change it but not clear it.
-- **`list_completed` can include open tasks.** It asks Google to include completed and hidden tasks, and doesn't filter the result by status.
+- **Due dates have no time.** Google Tasks keeps only the date. A timestamp is accepted too, and its date is used as written: `2026-05-01T08:00:00+09:00` is due on May 1.
+- **Pages of `list_completed` can be short.** Google can't leave open tasks out, so the server removes them after fetching each page. Follow `nextPageToken` to get the rest.
 - **Tasks completed in Google's own apps** are [hidden from `list_tasks`](https://developers.google.com/workspace/tasks/reference/rest/v1/tasks/list) unless `showHidden` is set. `list_completed` includes them.
 - **Recurring and assigned tasks.** There is no way to set a recurrence, tasks assigned to you from Docs or Chat aren't listed, and Google doesn't let either kind be a subtask.
 

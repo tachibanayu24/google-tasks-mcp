@@ -13,7 +13,9 @@ import {
   createTask,
   deleteTask,
   getTask,
+  type ListCompletedTasksParams,
   type ListTasksParams,
+  listCompletedTasks,
   listTasks,
   type MoveTaskParams,
   moveTask,
@@ -49,6 +51,9 @@ export class GoogleTasksProvider {
   // ---------- Tasks ----------
   listTasks(params: ListTasksParams): Promise<TasksListResponse> {
     return listTasks(this.client, params);
+  }
+  listCompletedTasks(params: ListCompletedTasksParams): Promise<TasksListResponse> {
+    return listCompletedTasks(this.client, params);
   }
   getTask(taskListId: string, taskId: string): Promise<Task> {
     return getTask(this.client, taskListId, taskId);

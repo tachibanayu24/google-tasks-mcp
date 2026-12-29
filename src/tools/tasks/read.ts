@@ -76,11 +76,14 @@ export function registerTaskReadTools(server: McpServer, provider: GoogleTasksPr
     {
       title: 'List completed tasks (including cleared/hidden)',
       description: [
-        'List completed tasks, including those that were cleared away by `clear_completed`',
+        'List only completed tasks, including those that were cleared away by `clear_completed`',
         '(which sets `hidden=true` — those do NOT show up in `list_tasks`).',
         '',
         'Use this when the user asks to see what they finished. Pass `completedMin` /',
         '`completedMax` (RFC3339) to narrow to a window.',
+        '',
+        'Open tasks are filtered out after each page is fetched, so a page can hold fewer than',
+        '`maxResults` tasks, or none. While `nextPageToken` is returned, there may be more.',
       ].join('\n'),
       inputSchema: {
         taskListId: z.string().optional(),
@@ -100,11 +103,8 @@ export function registerTaskReadTools(server: McpServer, provider: GoogleTasksPr
         const completedMax = input.completedMax
           ? assertFilterTimestamp(input.completedMax, 'completedMax')
           : undefined;
-        const data = await provider.listTasks({
+        const data = await provider.listCompletedTasks({
           taskListId,
-          showCompleted: true,
-          showHidden: true,
-          showDeleted: false,
           completedMin,
           completedMax,
           maxResults: input.maxResults,
