@@ -1,4 +1,5 @@
 import type { GoogleTasksClient } from './client';
+import { clearPath, taskPath, tasksPath } from './path';
 import { type Task, TaskSchema, type TasksListResponse, TasksListResponseSchema } from './types';
 
 export type ListTasksParams = {
@@ -21,7 +22,7 @@ export function listTasks(
 ): Promise<TasksListResponse> {
   const { taskListId, ...query } = params;
   return client.requestJson(TasksListResponseSchema, {
-    path: `/lists/${encodeURIComponent(taskListId)}/tasks`,
+    path: tasksPath(taskListId),
     method: 'GET',
     query,
   });
@@ -67,7 +68,7 @@ export function getTask(
   taskId: string,
 ): Promise<Task> {
   return client.requestJson(TaskSchema, {
-    path: `/lists/${encodeURIComponent(taskListId)}/tasks/${encodeURIComponent(taskId)}`,
+    path: taskPath(taskListId, taskId),
     method: 'GET',
   });
 }
@@ -84,7 +85,7 @@ export type CreateTaskParams = {
 export function createTask(client: GoogleTasksClient, params: CreateTaskParams): Promise<Task> {
   const { taskListId, parent, previous, ...body } = params;
   return client.requestJson(TaskSchema, {
-    path: `/lists/${encodeURIComponent(taskListId)}/tasks`,
+    path: tasksPath(taskListId),
     method: 'POST',
     query: { parent, previous },
     jsonBody: body,
@@ -109,7 +110,7 @@ export type PatchTaskParams = {
 export function patchTask(client: GoogleTasksClient, params: PatchTaskParams): Promise<Task> {
   const { taskListId, taskId, ...body } = params;
   return client.requestJson(TaskSchema, {
-    path: `/lists/${encodeURIComponent(taskListId)}/tasks/${encodeURIComponent(taskId)}`,
+    path: taskPath(taskListId, taskId),
     method: 'PATCH',
     jsonBody: body,
   });
@@ -126,7 +127,7 @@ export type MoveTaskParams = {
 export function moveTask(client: GoogleTasksClient, params: MoveTaskParams): Promise<Task> {
   const { taskListId, taskId, parent, previous, destinationTasklist } = params;
   return client.requestJson(TaskSchema, {
-    path: `/lists/${encodeURIComponent(taskListId)}/tasks/${encodeURIComponent(taskId)}/move`,
+    path: `${taskPath(taskListId, taskId)}/move`,
     method: 'POST',
     query: { parent, previous, destinationTasklist },
   });
@@ -138,14 +139,14 @@ export function deleteTask(
   taskId: string,
 ): Promise<void> {
   return client.requestVoid({
-    path: `/lists/${encodeURIComponent(taskListId)}/tasks/${encodeURIComponent(taskId)}`,
+    path: taskPath(taskListId, taskId),
     method: 'DELETE',
   });
 }
 
 export function clearCompleted(client: GoogleTasksClient, taskListId: string): Promise<void> {
   return client.requestVoid({
-    path: `/lists/${encodeURIComponent(taskListId)}/clear`,
+    path: clearPath(taskListId),
     method: 'POST',
   });
 }

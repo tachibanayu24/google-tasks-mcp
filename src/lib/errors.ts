@@ -10,10 +10,10 @@ export class GoogleApiError extends Error {
   readonly code = 'google_api_error' as const;
   constructor(
     public readonly status: number,
-    public readonly bodyText: string,
+    public readonly detail: string,
     public readonly endpoint?: string,
   ) {
-    super(`Google Tasks API ${status} at ${endpoint ?? '<unknown>'}: ${bodyText.slice(0, 240)}`);
+    super(`Google Tasks API ${status} at ${endpoint ?? '<unknown>'}: ${detail}`);
     this.name = 'GoogleApiError';
   }
 }
@@ -49,7 +49,7 @@ export function toolErrorResult(err: unknown): ToolTextResult {
     if (err.status === 404) {
       hint =
         '\n\nHint: the task list or task id was not found. Use `list_tasklists` to discover valid ids.';
-    } else if (err.status === 400 && /assignmentInfo|recurring/i.test(err.bodyText)) {
+    } else if (err.status === 400 && /assignmentInfo|recurring/i.test(err.detail)) {
       hint =
         "\n\nHint: recurring / assigned tasks (from Docs/Chat) can't be moved across lists or become subtasks.";
     } else if (err.status === 403) {

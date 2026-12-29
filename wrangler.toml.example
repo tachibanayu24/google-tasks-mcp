@@ -20,3 +20,9 @@ id = "<your-tokens-namespace-id>"
 #   wrangler secret put GOOGLE_CLIENT_ID
 #   wrangler secret put GOOGLE_CLIENT_SECRET
 #   wrangler secret put MCP_SHARED_SECRET   # `openssl rand -hex 32`
+
+# The request URL contains MCP_SHARED_SECRET, so keep it out of stored logs.
+# If you turn `enabled` on, leave `invocation_logs` off: those logs record the URL.
+[observability.logs]
+enabled = false
+invocation_logs = false

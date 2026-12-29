@@ -1,6 +1,7 @@
 import type { z } from 'zod';
 import type { Env } from '../../env';
 import { GoogleApiError, GoogleRateLimitError } from '../../lib/errors';
+import { googleErrorMessage, parseBody } from '../../lib/external-response';
 import { parseRetryAfter, sleep } from '../../lib/rate-limit';
 import { getAccessToken, invalidateAccessToken } from './oauth';
 
@@ -29,21 +30,9 @@ export class GoogleTasksClient {
     if (!text) {
       throw new GoogleApiError(200, `Empty body where JSON was expected at ${req.path}`, req.path);
     }
-    let json: unknown;
-    try {
-      json = JSON.parse(text);
-    } catch (err) {
-      const reason = err instanceof Error ? err.message : String(err);
-      throw new GoogleApiError(200, `Invalid JSON at ${req.path} (${reason}): ${text}`, req.path);
-    }
-    const parsed = schema.safeParse(json);
-    if (!parsed.success) {
-      const rawPreview = text.length > 500 ? `${text.slice(0, 500)}…` : text;
-      throw new GoogleApiError(
-        200,
-        `Schema validation failed at ${req.path}: ${parsed.error.message}\nRaw body preview: ${rawPreview}`,
-        req.path,
-      );
+    const parsed = parseBody(schema, text);
+    if (!parsed.ok) {
+      throw new GoogleApiError(200, `Unexpected response (${parsed.reason})`, req.path);
     }
     return parsed.data;
   }
@@ -104,11 +93,9 @@ export class GoogleTasksClient {
       }
 
       if (!res.ok) {
-        const text = await res.text();
-        console.log(
-          `[gtasks] ${method} ${req.path} → ${res.status} after ${ms}ms: ${text.slice(0, 300)}`,
-        );
-        throw new GoogleApiError(res.status, text, req.path);
+        const message = googleErrorMessage(await res.text());
+        console.log(`[gtasks] ${method} ${req.path} → ${res.status} after ${ms}ms: ${message}`);
+        throw new GoogleApiError(res.status, message, req.path);
       }
       return res;
     }

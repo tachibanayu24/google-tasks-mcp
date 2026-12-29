@@ -78,7 +78,8 @@ pnpm wrangler kv namespace create google-tasks-mcp-TOKENS
 Edit `wrangler.toml` (it is ignored by Git):
 
 - Replace `<your-tokens-namespace-id>` with the ID the last command printed. If Wrangler offers to add the namespace to the file for you, decline, since the template already has the entry.
-- Check that `ALLOWED_CIDRS` still matches the outbound ranges [Anthropic publishes](https://platform.claude.com/docs/en/api/ip-addresses). Separate ranges with commas.
+- Check that `ALLOWED_CIDRS` still matches the outbound ranges [Anthropic publishes](https://platform.claude.com/docs/en/api/ip-addresses). Separate ranges with commas. If any of them is malformed, the server refuses every request.
+- Leave `invocation_logs = false` as it is. Those logs would record the server's URL, which contains the secret.
 
 Generate a secret for the server's URL and note it down, then store all three secrets. Each `secret put` asks for its value, and the first one offers to create the Worker: accept.
 
@@ -99,7 +100,7 @@ export GOOGLE_CLIENT_SECRET="<client secret>"
 pnpm run setup:google-tasks
 ```
 
-Your browser opens Google's consent page. After you approve, the terminal prints three `pnpm wrangler kv key put --remote …` commands. Run them to store the tokens in your KV namespace. They contain the tokens themselves, so don't share that output.
+Your browser opens Google's consent page. After you approve, the script writes the tokens to temporary files that only you can read, and prints four commands. The first three store the tokens in your KV namespace. Once they have succeeded, run the last one to delete the files.
 
 ### 5. Deploy and connect Claude
 
@@ -133,7 +134,7 @@ flowchart LR
   S["Setup script<br/>on your computer"] -. "tokens, stored once by you" .-> KV
 ```
 
-- **Access.** A request must carry the secret in its path and come from an address in `ALLOWED_CIDRS`. A wrong secret gets 401 and any other address gets 403. The addresses are shared by all of Anthropic's customers, so the secret is what keeps others out. Treat the whole URL as a password.
+- **Access.** A request must carry the secret in its path and come from an address in `ALLOWED_CIDRS`. Anything else gets the same 403, whichever check failed; the reason goes only to the Worker's log. The addresses are shared by all of Anthropic's customers, so the secret is what keeps others out. Treat the whole URL as a password.
 - **Google login.** You sign in once, on your computer, using the authorization code flow with PKCE. The Worker never shows a login page. The only scope requested is `https://www.googleapis.com/auth/tasks`.
 - **Tokens.** The access token, refresh token and expiry time are kept in Workers KV. The Worker renews the access token when less than a minute of it is left, or when Google rejects it.
 - **Rate limits.** When Google answers 429, the Worker waits as long as it is told to (30 seconds at most) and makes up to three attempts in all.

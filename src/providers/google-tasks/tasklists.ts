@@ -1,4 +1,5 @@
 import type { GoogleTasksClient } from './client';
+import { taskListPath } from './path';
 import {
   type TaskList,
   TaskListSchema,
@@ -15,7 +16,7 @@ export function listTaskLists(client: GoogleTasksClient): Promise<TaskListsListR
 
 export function getTaskList(client: GoogleTasksClient, taskListId: string): Promise<TaskList> {
   return client.requestJson(TaskListSchema, {
-    path: `/users/@me/lists/${encodeURIComponent(taskListId)}`,
+    path: taskListPath(taskListId),
     method: 'GET',
   });
 }
@@ -34,7 +35,7 @@ export function updateTaskList(
   title: string,
 ): Promise<TaskList> {
   return client.requestJson(TaskListSchema, {
-    path: `/users/@me/lists/${encodeURIComponent(taskListId)}`,
+    path: taskListPath(taskListId),
     method: 'PATCH',
     jsonBody: { title },
   });
@@ -42,7 +43,7 @@ export function updateTaskList(
 
 export function deleteTaskList(client: GoogleTasksClient, taskListId: string): Promise<void> {
   return client.requestVoid({
-    path: `/users/@me/lists/${encodeURIComponent(taskListId)}`,
+    path: taskListPath(taskListId),
     method: 'DELETE',
   });
 }

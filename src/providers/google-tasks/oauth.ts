@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import type { Env } from '../../env';
 import { GoogleAuthError } from '../../lib/errors';
+import { oauthErrorCode, parseBody } from '../../lib/external-response';
 
 const GOOGLE_TOKEN_URL = 'https://oauth2.googleapis.com/token';
 
@@ -36,7 +37,7 @@ async function readStoredTokens(env: Env): Promise<TokenBundle> {
   }
   const expiresAt = expiresAtRaw ? Number(expiresAtRaw) : 0;
   if (expiresAtRaw && !Number.isFinite(expiresAt)) {
-    throw new GoogleAuthError(`expires_at in KV is not numeric: ${expiresAtRaw}`);
+    throw new GoogleAuthError('expires_at in KV is not numeric.');
   }
   return {
     accessToken: accessToken ?? '',
@@ -89,21 +90,16 @@ export async function refreshTokens(env: Env, refreshToken: string): Promise<Tok
   });
   const text = await res.text();
   if (!res.ok) {
-    throw new GoogleAuthError(
-      `Token refresh failed: HTTP ${res.status} ${res.statusText} — ${text}`,
-    );
+    throw new GoogleAuthError(`Token refresh failed: HTTP ${res.status} (${oauthErrorCode(text)})`);
   }
 
-  let parsed: RefreshResponseT;
-  try {
-    parsed = RefreshResponse.parse(JSON.parse(text));
-  } catch (err) {
-    const reason = err instanceof Error ? err.message : String(err);
-    throw new GoogleAuthError(`Token refresh returned unexpected payload (${reason}): ${text}`);
+  const parsed = parseBody(RefreshResponse, text);
+  if (!parsed.ok) {
+    throw new GoogleAuthError(`Token refresh returned an unexpected payload (${parsed.reason})`);
   }
 
   const issuedAtSec = Math.floor(Date.now() / 1000);
-  return persistTokens(env, parsed, refreshToken, issuedAtSec);
+  return persistTokens(env, parsed.data, refreshToken, issuedAtSec);
 }
 
 /**

@@ -91,7 +91,9 @@ describe('getAccessToken', () => {
       refresh_token: 'r',
       expires_at: 'garbage',
     });
-    await expect(getAccessToken(env)).rejects.toBeInstanceOf(GoogleAuthError);
+    const err = await getAccessToken(env).catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(GoogleAuthError);
+    expect(String(err)).not.toContain('garbage');
   });
 });
 
@@ -161,15 +163,45 @@ describe('refreshTokens', () => {
     expect(body.get('client_secret')).toBe('test-client-secret');
   });
 
-  it('throws GoogleAuthError with the response body on HTTP 4xx/5xx', async () => {
-    const fetchMock = vi.fn(
-      async () =>
-        new Response('{"error":"invalid_grant"}', { status: 400, statusText: 'Bad Request' }),
+  async function refreshError(body: string, status: number): Promise<Error> {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => new Response(body, { status })),
     );
-    vi.stubGlobal('fetch', fetchMock);
+    const err = await refreshTokens(createMockEnv(), 'rt').catch((e: unknown) => e);
+    if (!(err instanceof GoogleAuthError)) throw new Error('expected GoogleAuthError');
+    return err;
+  }
 
-    const env = createMockEnv();
-    await expect(refreshTokens(env, 'rt')).rejects.toThrow(/invalid_grant/);
+  it('reports only the OAuth error code on HTTP 4xx/5xx', async () => {
+    const err = await refreshError(
+      '{"error":"invalid_grant","error_description":"ya29.leaked"}',
+      400,
+    );
+    expect(err.message).toContain('HTTP 400');
+    expect(err.message).toContain('invalid_grant');
+    expect(err.message).not.toContain('ya29');
+  });
+
+  it.each([
+    'ya29.leaked',
+    '{"error":"ya29.leaked token"}',
+    '{"error":{"message":"ya29.leaked"}}',
+    'null',
+  ])('leaves an unrecognized error body out of the message: %s', async (body) => {
+    const err = await refreshError(body, 500);
+    expect(err.message).toContain('HTTP 500');
+    expect(err.message).not.toContain('ya29');
+  });
+
+  it.each([
+    ['a missing field', '{"access_token":"ya29.leaked"}', 'expires_in'],
+    ['a wrong type', '{"access_token":"ya29.leaked","expires_in":"ya29.leaked"}', 'expires_in'],
+    ['a body that is not JSON', 'ya29.leaked', 'not valid JSON'],
+  ])('names the problem but not the payload for %s', async (_name, body, expected) => {
+    const err = await refreshError(body, 200);
+    expect(err.message).toContain(expected);
+    expect(err.message).not.toContain('ya29');
   });
 
   it('throws GoogleAuthError when client id / secret are absent', async () => {
