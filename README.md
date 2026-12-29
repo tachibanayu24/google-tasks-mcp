@@ -1,276 +1,191 @@
 # google-tasks-mcp
 
-**Cloudflare Workers** 上で動く **Google Tasks** 向けの Remote MCP サーバ。
-Streamable HTTP transport で、Claude の iOS / Android アプリの **Custom Connector** から直接タスクを読み書きできる。
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+![Runs on Cloudflare Workers](https://img.shields.io/badge/runs%20on-Cloudflare%20Workers-F38020)
+![Transport: Streamable HTTP](https://img.shields.io/badge/MCP-Streamable%20HTTP-black)
 
-> 個人用途・MIT License。モバイル対応 Remote MCP の構築パターンを一通り揃えた実装例として公開。姉妹プロジェクト: [fitbit-googlehealth-mcp](https://github.com/tachibanayu24/fitbit-googlehealth-mcp)。
+Read and edit your Google Tasks from Claude, through a remote MCP server you host on your own Cloudflare account.
 
----
+Ask Claude what is due this week, have it add a task to a list, or tell it something is done. Because the server is remote, you add it to Claude once by URL and nothing has to run on your computer.
 
-## 何ができるか
+## Features
 
-15 個の MCP ツールで Google Tasks API を網羅:
+- **Tasks from start to finish.** Create, edit, complete, reopen, reorder, move and delete tasks, with notes, due dates and subtasks.
+- **Lists too.** Create, rename and delete task lists, or move a task from one list to another.
+- **Finished work stays findable.** Clearing completed tasks hides them instead of deleting them, and a separate tool still lists them.
+- **Errors Claude can act on.** An unknown ID, an expired login or a rate limit comes back with a hint about what to do next.
+- **Runs on your accounts.** You use your own Google OAuth client and your own Cloudflare Worker. There is no shared service in between.
 
-### Read (5)
+## Tools
 
-| Tool | やること |
-|---|---|
-| `list_tasklists` | タスクリスト一覧取得 |
-| `get_tasklist` | 特定リストのメタデータ取得 |
-| `list_tasks` | タスク一覧 (`showCompleted`/`showHidden`/`showDeleted`/期限フィルタ) |
-| `list_completed` | 完了・`clear_completed` 済みタスク一覧 (`list_tasks` では見えない hidden を含む) |
-| `get_task` | 単一タスクの全フィールド |
+The server registers 15 tools. Wherever `taskListId` is optional, leaving it out means your default list.
 
-### Write (7)
+### Tasks
 
-| Tool | やること |
-|---|---|
-| `create_task` | タスク作成 (`parent` / `previous` でサブタスク化・並び順指定) |
-| `update_task` | タスク部分更新 (PATCH、`status` 以外) |
-| `complete_task` | 完了化 (Google が `completed` 自動セット) |
-| `uncomplete_task` | 未完了に戻す (`completed` を明示的に null に) |
-| `move_task` | 並び替え・サブタスク化・リスト間移動 |
-| `delete_task` | 物理削除 |
-| `clear_completed` | 完了タスクを `hidden=true` に (物理削除ではない) |
+| Tool | What it does | Arguments (**required**) |
+|---|---|---|
+| `list_tasks` | Lists tasks, optionally filtered by due date or last update | `taskListId`, `dueMin`, `dueMax`, `updatedMin`, `showCompleted`, `showHidden`, `showDeleted`, `maxResults`, `pageToken` |
+| `list_completed` | Lists tasks with completed and hidden ones included, optionally within a completion period | `taskListId`, `completedMin`, `completedMax`, `maxResults`, `pageToken` |
+| `get_task` | Gets one task | **`taskId`**, `taskListId` |
+| `create_task` | Creates a task, or a subtask when `parent` is given | **`title`**, `taskListId`, `notes`, `due`, `parent`, `previous` |
+| `update_task` | Changes the title, notes or due date, and leaves other fields as they are | **`taskId`**, `taskListId`, `title`, `notes`, `due` |
+| `complete_task` | Marks a task completed | **`taskId`**, `taskListId` |
+| `uncomplete_task` | Reopens a completed task | **`taskId`**, `taskListId` |
+| `move_task` | Reorders a task, nests it under another, or moves it to another list | **`taskId`**, `taskListId`, `parent`, `previous`, `destinationTasklist` |
+| `delete_task` | Deletes a task permanently | **`taskId`**, `taskListId` |
+| `clear_completed` | Hides all completed tasks in a list | `taskListId` |
 
-### TaskList CRUD (3)
+### Task lists
 
-| Tool | やること |
-|---|---|
-| `create_tasklist` | 新規タスクリスト作成 |
-| `update_tasklist` | タスクリスト名変更 |
-| `delete_tasklist` | タスクリスト削除 (含まれるタスクも全て消える) |
+| Tool | What it does | Arguments (**required**) |
+|---|---|---|
+| `list_tasklists` | Lists your task lists and their IDs | none |
+| `get_tasklist` | Gets one list | **`taskListId`** |
+| `create_tasklist` | Creates a list | **`title`** |
+| `update_tasklist` | Renames a list | **`taskListId`**, **`title`** |
+| `delete_tasklist` | Deletes a list and every task in it, permanently | **`taskListId`** |
 
----
+## Set up
 
-## 既存 OSS との比較
+You need a Google account, a Cloudflare account, Node.js 20.3 or later, and pnpm.
 
-| | Transport | デプロイ | Tool 数 | `move` | tasklist CRUD | Claude モバイル |
-|---|---|---|---|---|---|---|
-| zcaceres/gtasks-mcp | stdio | ローカル | 7 | ✗ | ✗ | ✗ |
-| arpitbatra123/mcp-googletasks | stdio | ローカル | 15 | ✓ | ✓ | ✗ |
-| gsdv/google-tasks-mcp | Streamable HTTP | Node/HTTP | 6 | ✗ | ✗ | ◯ |
-| **google-tasks-mcp (本プロジェクト)** | **Streamable HTTP** | **Cloudflare Workers** | **15** | **✓** | **✓** | **◯** |
+### 1. Get the code
 
-Google Tasks API 特有の挙動 (`due` は時刻破棄 / `clear_completed` は hide / hidden と deleted の違い / assignment タスクの移動制約) は、ツールの `description` と Zod schema、`GoogleApiError` の hint で吸収している。
-
----
-
-## 前提
-
-- Google アカウント (Google Tasks を普段使いしているもの)
-- Google Cloud OAuth Client: **Desktop app タイプ** (ループバック callback は自動許可なので redirect URI の事前登録は不要)
-- [Google Tasks API](https://console.cloud.google.com/apis/library/tasks.googleapis.com) を同プロジェクトで有効化
-- Cloudflare Workers (Free プランで十分) + `wrangler` CLI でログイン済み
-- Node.js 20+ / pnpm 9+
-
----
-
-## セットアップ 5 ステップ
-
-### 1. Clone + install
-
-```bash
+```sh
 git clone https://github.com/tachibanayu24/google-tasks-mcp.git
 cd google-tasks-mcp
 pnpm install
 ```
 
-### 2. Google Cloud OAuth Client を作成
+### 2. Create a Google OAuth client
 
-1. [Google Cloud Console](https://console.cloud.google.com/) で新規プロジェクトを作成 (または既存を選択)
-2. **API とサービス → ライブラリ** で **Google Tasks API** を有効化
-3. **API とサービス → OAuth 同意画面** を設定
-   - User Type: **外部**
-   - ⚠️ 設定後、**「アプリを公開」で公開ステータスを「本番環境 (In production)」にすること。** 「テスト (Testing)」のままだと Google が refresh_token を **7 日で失効**させ、1 週間ごとに再認可が必要になる。`auth/tasks` は sensitive scope だが Google の verification は不要 (認可時に「未確認のアプリ」警告が出るだけ)。本番ステータスで発行した refresh_token は revoke / 6 ヶ月未使用 / パスワード変更まで生き続ける。
-   - (テストモードのまま試す場合のみ、テストユーザーに自分の Google アカウントを追加。ただし上記の 7 日失効に注意。)
-4. **API とサービス → 認証情報** → **+ 認証情報を作成** → **OAuth クライアント ID**
-   - **アプリケーションの種類**: **デスクトップ アプリ**
-   - 名前は任意 (例: `google-tasks-mcp-cli`)
-   - → **作成**
-   - ℹ️ デスクトップ アプリ タイプではリダイレクト URI 設定欄は UI に出てこない。ループバック (`http://127.0.0.1:*` / `http://localhost:*`) は自動許可されるため事前登録は不要 ([Google 公式ドキュメント](https://developers.google.com/identity/protocols/oauth2/native-app#loopback))。
-5. 発行された **クライアント ID** と **クライアント シークレット** をメモ
+In the [Google Cloud console](https://console.cloud.google.com/), in a project of your own:
 
-### 3. 初回 OAuth 認可 (ローカル 1 回だけ)
+1. Enable the [Google Tasks API](https://console.cloud.google.com/apis/library/tasks.googleapis.com).
+2. Configure the OAuth consent screen. For an External app, set the publishing status to **In production**. While it is **Testing**, Google [expires the refresh token after 7 days](https://developers.google.com/identity/protocols/oauth2#expiration) and you would have to sign in again every week.
+3. Create an OAuth client ID of type **Desktop app**, and keep its client ID and client secret. There is no redirect URI to register.
 
-```bash
-export GOOGLE_CLIENT_ID="<上記のClient ID>"
-export GOOGLE_CLIENT_SECRET="<上記のClient secret>"
-pnpm run setup:google-tasks
-```
+Google may show an "unverified app" warning when you sign in, because the app is your own and hasn't been through its review.
 
-ブラウザが開いて Google 認可画面 → 承認すると `127.0.0.1:8787` に戻ってきて、ターミナルに `refresh_token` と次に実行すべき `wrangler` コマンド群が表示される。
+### 3. Configure the Worker
 
-### 4. Cloudflare Workers に投入
-
-#### 4-1. `wrangler.toml` を自分用に作成
-
-```bash
+```sh
 cp wrangler.toml.example wrangler.toml
-# ↓ KV ID を差し込む
-pnpm wrangler kv:namespace create TOKENS
-# 出力された id を wrangler.toml の `id = "<your-tokens-namespace-id>"` に貼り付け
+pnpm wrangler login
+pnpm wrangler kv namespace create google-tasks-mcp-TOKENS
 ```
 
-#### 4-2. Secrets 投入
+Edit `wrangler.toml` (it is ignored by Git):
 
-```bash
+- Replace `<your-tokens-namespace-id>` with the ID the last command printed. If Wrangler offers to add the namespace to the file for you, decline, since the template already has the entry.
+- Set `ALLOWED_CIDRS` to the addresses Claude's connectors use. Anthropic [currently lists two ranges](https://platform.claude.com/docs/en/api/ip-addresses), and the template has only the first:
+
+  ```toml
+  ALLOWED_CIDRS = "160.79.104.0/21,153.61.216.0/21"
+  ```
+
+Generate a secret for the server's URL and note it down, then store all three secrets. Each `secret put` asks for its value, and the first one offers to create the Worker: accept.
+
+```sh
+openssl rand -hex 32                          # use this as MCP_SHARED_SECRET
 pnpm wrangler secret put GOOGLE_CLIENT_ID
 pnpm wrangler secret put GOOGLE_CLIENT_SECRET
-pnpm wrangler secret put MCP_SHARED_SECRET   # `openssl rand -base64 32` で生成
+pnpm wrangler secret put MCP_SHARED_SECRET
 ```
 
-#### 4-3. KV にトークン投入
+Use the hex form even though the setup script and `wrangler.toml.example` suggest `-base64`: a base64 value can contain `/`, which breaks the URL.
 
-setup CLI の stdout に出た `wrangler kv key put` コマンドをそのまま実行。**wrangler v4 では `kv key put` のデフォルトが `--local` (simulator) に変わっているので `--remote` を付け忘れると本番 KV に届かない** (秘蔵の落とし穴)。
+### 4. Sign in to Google
 
-```bash
-pnpm wrangler kv key put --remote --binding=TOKENS refresh_token '1//0g...'
-pnpm wrangler kv key put --remote --binding=TOKENS access_token  'ya29...'
-pnpm wrangler kv key put --remote --binding=TOKENS expires_at    '1760000000'
-```
-
-確認:
-
-```bash
-pnpm wrangler kv key list --remote --binding=TOKENS
-# → refresh_token / access_token / expires_at が並んでいれば OK
-```
-
-### 5. Deploy + Claude.ai に登録
-
-```bash
-pnpm run deploy   # `pnpm deploy` は pnpm のビルトインに吸われるので `run` 必須
-```
-
-→ `https://google-tasks-mcp.<your-subdomain>.workers.dev` が公開される。
-
-Claude.ai (Web) → **Settings → Custom Connectors → Add custom connector** で以下の URL を登録:
-
-```
-https://google-tasks-mcp.<your-subdomain>.workers.dev/mcp/<MCP_SHARED_SECRETの値>
-```
-
-追加後は iOS / Android の Claude アプリからも同じ Connector が使える (モバイル側では Custom Connector の新規追加はできないため、必ず Web で先に登録すること)。
-
----
-
-## アーキテクチャ
-
-```
-Claude mobile/desktop
-      │
-      │ Streamable HTTP
-      ▼
-┌────────────────────────────────────────────────────┐
-│ Cloudflare Worker (google-tasks-mcp)              │
-│                                                    │
-│  POST /mcp/:secret                                │
-│    ↓ guardMiddleware                              │
-│       ├── SECRET 定時間比較                       │
-│       └── CF-Connecting-IP ∈ 160.79.104.0/21      │
-│    ↓ @hono/mcp StreamableHTTPTransport            │
-│    ↓ McpServer (15 tools)                         │
-│    ↓ GoogleTasksProvider                          │
-│    ↓ GoogleTasksClient                            │
-│       ├── getAccessToken (60s-before refresh)     │
-│       ├── 401 → refresh → retry                   │
-│       └── 429 → Retry-After sleep → retry         │
-│                                                    │
-│  KV: TOKENS { access_token, refresh_token,         │
-│                expires_at }                        │
-└────────────────────────────────────────────────────┘
-      │ Bearer token
-      ▼
-  Google Tasks API
-  https://tasks.googleapis.com/tasks/v1/
-```
-
-**特徴**:
-- Worker 側は OAuth の AuthZ code flow を踏まない (CLI bootstrap 経由で事前取得した refresh_token だけを持つ)。Claude 側に OAuth プロキシを提供する必要がないため構造がシンプルで、モバイル WebView の `disallowed_useragent` ポリシー問題も回避できる。
-- Secret を URL path に入れる + Anthropic outbound CIDR 限定の二層。個人用途として必要十分。
-
----
-
-## セキュリティモデル
-
-| 脅威 | 防御 |
-|---|---|
-| URL を知らない第三者のアクセス | `MCP_SHARED_SECRET` を URL path に置き timing-safe 比較 |
-| secret 漏洩時の他 IP からのアクセス | `CF-Connecting-IP` が Anthropic outbound CIDR (`160.79.104.0/21`) に含まれるかで二層目の制限 |
-| Google OAuth token の漏洩 | `wrangler kv` と `wrangler secret` (暗号化保存)。`.dev.vars` と `wrangler.toml` は `.gitignore` |
-| refresh_token の revocation | `GoogleAuthError` 発生時は Claude にヒントを返して `setup:google-tasks` の再実行を促す |
-
----
-
-## トラブルシュート: 認証が切れたとき
-
-Claude から Google Tasks にアクセスできなくなった場合 (`GoogleAuthError` / refresh 失敗)、ほぼ **refresh_token の失効**。KV にトークン 3 点が揃っていても Google 側で無効化されていれば起きる。
-
-**まず根本原因を潰す**: OAuth 同意画面の公開ステータスが「テスト (Testing)」だと refresh_token は **7 日で失効**する。[OAuth 同意画面](https://console.cloud.google.com/auth/audience) を開き、**「本番環境 (In production)」に公開**しておく (セットアップ手順 2-3 の ⚠️ 参照)。
-
-**復旧手順** (Worker のコードは無変更なので `deploy` 不要、KV だけ差し替え):
-
-```bash
-export GOOGLE_CLIENT_ID="<Client ID>"
-export GOOGLE_CLIENT_SECRET="<Client secret>"
+```sh
+export GOOGLE_CLIENT_ID="<client ID>"
+export GOOGLE_CLIENT_SECRET="<client secret>"
 pnpm run setup:google-tasks
-# → ブラウザで承認 → 出力された `wrangler kv key put --remote` 3 本をそのまま実行
 ```
 
-`client_secret` は Worker secret なので読み出せない (KV の refresh_token だけを手で直すことは不可)。必ず setup を再実行して新しいトークン一式を取り直すこと。本番ステータスで発行した refresh_token は revoke / 6 ヶ月未使用 / パスワード変更まで失効しない。
+Your browser opens Google's consent page. After you approve, the terminal prints three `pnpm wrangler kv key put --remote …` commands. Run them to store the tokens in your KV namespace. They contain the tokens themselves, so don't share that output.
 
----
+### 5. Deploy and connect Claude
 
-## ローカル開発
-
-```bash
-pnpm dev       # wrangler dev (port 8787)
-pnpm test      # vitest
-pnpm typecheck # tsc --noEmit
-pnpm lint      # biome check
-pnpm format    # biome format --write
+```sh
+pnpm run deploy
 ```
 
-MCP Inspector での動作確認:
+[Add a custom connector](https://claude.com/docs/connectors/custom/add-unlisted) in Claude with this URL, and choose **No sign-in** if asked how to sign in:
 
-```bash
-npx @modelcontextprotocol/inspector
-# URL: http://localhost:8787/mcp/dev-secret
-# Headers: CF-Connecting-IP: 160.79.105.42
+```
+https://<your-worker-host>/mcp/<MCP_SHARED_SECRET>
 ```
 
----
+`<your-worker-host>` is the address the deploy command printed. To check that the Worker is up, open `https://<your-worker-host>/health`.
 
-## 既知の落とし穴 (MCP 層で吸収済み)
+### If Google access stops working
 
-| Google Tasks API 側 | どう扱うか |
-|---|---|
-| `due` の時刻は破棄される | `normalizeDue()` で `YYYY-MM-DD` → `YYYY-MM-DDT00:00:00.000Z` に正規化 |
-| `clear_completed` は物理削除でなく hide 化 | ツール名と description で明示、`list_completed` を別ツールで提供 |
-| `showCompleted=true` でも hidden は出ない | `list_completed` 内部で `showHidden=true` 固定 |
-| サブタスクは 1 階層のみ | description で警告 |
-| 繰り返し/割り当てタスクは移動制限 | `GoogleApiError` の 400 hint でその旨通知 |
-| `update_task` の `status` と `complete_task` の責務重複 | `update_task` から `status` 引数を物理的に除外し `complete_task` / `uncomplete_task` に誘導 |
+When Claude reports that the token refresh failed, repeat step 4. You don't need to deploy again. If it happens every week, check the publishing status in step 2.
 
----
+## How it works
 
-## Fitbit MCP との関係
+```mermaid
+flowchart LR
+  CL["Claude"] -- "POST /mcp/:secret" --> G
+  subgraph CF["Your Cloudflare Worker"]
+    G["Access check<br/>secret + IP range"] --> M["MCP server<br/>15 tools"]
+    M --> C["Google Tasks client"]
+    C <--> KV[("KV: tokens")]
+  end
+  C -- "HTTPS" --> GT["Google Tasks API"]
+  S["Setup script<br/>on your computer"] -. "tokens, stored once by you" .-> KV
+```
 
-姉妹プロジェクト [fitbit-googlehealth-mcp](https://github.com/tachibanayu24/fitbit-googlehealth-mcp) と同じアーキテクチャ・同じ認証パターン・同じコード規約:
+- **Access.** A request must carry the secret in its path and come from an address in `ALLOWED_CIDRS`. A wrong secret gets 401 and any other address gets 403. The addresses are shared by all of Anthropic's customers, so the secret is what keeps others out. Treat the whole URL as a password.
+- **Google login.** You sign in once, on your computer, using the authorization code flow with PKCE. The Worker never shows a login page. The only scope requested is `https://www.googleapis.com/auth/tasks`.
+- **Tokens.** The access token, refresh token and expiry time are kept in Workers KV. The Worker renews the access token when less than a minute of it is left, or when Google rejects it.
+- **Rate limits.** When Google answers 429, the Worker waits as long as it is told to (30 seconds at most) and makes up to three attempts in all.
 
-- `src/auth/guard.ts` (SECRET + CIDR) は両プロジェクトで同一
-- `src/lib/rate-limit.ts` (Retry-After クランプ) も同一
-- Provider 層の構造 (`oauth.ts` / `client.ts` / `types.ts`) は 1:1 対応
-- Setup CLI (`scripts/setup-*.ts`) のフロー (localhost callback → code → token) も同一
+## Limitations
 
-違いは:
-- Fitbit は Basic auth + form body / Google は body に client_id + client_secret
-- Fitbit は intraday 等でキャッシュ (CACHE KV) が有効 / Google Tasks は軽量なので v0 では CACHE なし
-- Fitbit tokens には `user_id` がある / Google Tasks にはない
+- **One Google account per deployment.** Everyone who has the URL works with the same tasks.
+- **Claude's servers only, by default.** A client that connects from your own machine is refused unless you add its IPv4 address to `ALLOWED_CIDRS`. IPv6 addresses are not supported.
+- **Due dates have no time.** Google Tasks keeps only the date. Prefer `YYYY-MM-DD`: a timestamp is converted to its UTC date, which can be the day before or after yours.
+- **A due date can't be removed.** `update_task` can change it but not clear it.
+- **`list_completed` can include open tasks.** It asks Google to include completed and hidden tasks, and doesn't filter the result by status.
+- **Tasks completed in Google's own apps** are [hidden from `list_tasks`](https://developers.google.com/workspace/tasks/reference/rest/v1/tasks/list) unless `showHidden` is set. `list_completed` includes them.
+- **Recurring and assigned tasks.** There is no way to set a recurrence, tasks assigned to you from Docs or Chat aren't listed, and Google doesn't let either kind be a subtask.
 
----
+## Development
+
+```sh
+pnpm test        # Vitest
+pnpm typecheck   # tsc
+pnpm lint        # Biome
+pnpm format      # Biome, writes changes
+pnpm dev         # local server on http://localhost:8787
+```
+
+To call the local server, create `wrangler.toml` as in step 3 and put `MCP_SHARED_SECRET=dev-secret` in `.dev.vars` (ignored by Git). Then send an allowed address in the header:
+
+```sh
+curl http://localhost:8787/mcp/dev-secret \
+  -H 'CF-Connecting-IP: 160.79.104.1' \
+  -H 'Content-Type: application/json' \
+  -H 'Accept: application/json, text/event-stream' \
+  -d '{"jsonrpc":"2.0","id":1,"method":"tools/list","params":{}}'
+```
+
+Listing the tools works without Google credentials; calling them doesn't.
+
+```
+src/auth/        access check: secret and IP range
+src/tools/       the MCP tools
+src/providers/   Google Tasks API client and token refresh
+src/lib/         dates, errors, retry
+scripts/         the Google sign-in script
+```
+
+## Related
+
+[google-tasks-client](https://github.com/tachibanayu24/google-tasks-client) puts Google Tasks in the macOS menu bar.
 
 ## License
 
-MIT. See [LICENSE](./LICENSE).
+[MIT](LICENSE)
